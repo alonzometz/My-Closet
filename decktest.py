@@ -6,6 +6,7 @@ with sync_playwright() as p:
  t.on('pageerror',lambda e:print(e))
  t.goto('http://localhost:3000')
  t.wait_for_selector('.scene')
+ t.click('.openFit')
  session=t.context.new_cdp_session(t)
  y=t.locator('.scene').bounding_box()['y']+60
  for dx,dy in [(200,0),(-200,0),(0,-130)]:

@@ -386,3 +386,263 @@ main {
 .scene:has(:nth-child(4)) .pic:nth-child(2) {
   left: 49%;
 }
+body:has(.deck) {
+  overflow: hidden;
+}
+main:has(.deck) {
+  padding: 0;
+}
+.deck.hero {
+  display: grid;
+  grid-template-columns: 100%;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  width: min(100%, 780px);
+  height: calc(100dvh - 84px);
+  margin: auto;
+  background: none;
+  border-radius: 0;
+  overflow: visible;
+}
+.deckBar,
+.choices,
+.tools {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.deckBar {
+  gap: 5px;
+}
+.deckBar span {
+  margin-right: auto;
+}
+.deckBar button,
+.tools button {
+  border: 0;
+  padding: 10px;
+}
+.deckBar .openFit {
+  font-size: 21px;
+}
+.exitFit {
+  display: none;
+}
+.immersive header {
+  display: none;
+}
+.immersive .exitFit {
+  display: block;
+}
+.immersive .openFit {
+  display: none;
+}
+.immersive .deck {
+  height: 100dvh;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+}
+.fitCard {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  position: relative;
+  isolation: isolate;
+  background: radial-gradient(ellipse at 45% 38%, #fffefa, #ede9df);
+  border: 1px solid #e6e2da;
+  border-radius: 28px;
+  box-shadow:
+    0 12px 24px #34251610,
+    0 8px 0 -4px #e5e3dc;
+  cursor: grab;
+  touch-action: pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+  text-align: center;
+  transition: transform 0.23s ease-out;
+  --strength: 0;
+  --ink: transparent;
+}
+.fitCard.moving,
+.fitCard.flying {
+  cursor: grabbing;
+  transition: none;
+}
+.flying {
+  position: fixed;
+  z-index: 12;
+  pointer-events: none;
+}
+.fitCard:before,
+.fitCard:after {
+  position: absolute;
+  opacity: var(--strength);
+  pointer-events: none;
+  z-index: 2;
+  transition: opacity 0.16s;
+}
+.fitCard:before {
+  content: "";
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 0 4px var(--ink),
+    inset 0 0 100px color-mix(in srgb, var(--ink) 34%, transparent);
+}
+.fitCard:after {
+  content: attr(data-action);
+  top: 21%;
+  left: 8%;
+  background: #fffef8ed;
+  border: 4px solid;
+  color: var(--ink);
+  font: bold 32px Arial;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  transform: rotate(-12deg);
+  padding: 6px 14px;
+  border-radius: 12px;
+}
+.fitCard[data-action="Pass"]:after {
+  left: auto;
+  right: 8%;
+  transform: rotate(12deg);
+}
+.cardTitle {
+  padding-top: clamp(6px, 2vh, 24px);
+}
+.cardTitle h2 {
+  font-size: clamp(26px, 4.3vh, 48px);
+  margin: 0;
+}
+.pieces {
+  padding: 8px 6% 18px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #515447;
+  overflow-wrap: anywhere;
+  max-height: 6em;
+  overflow: hidden;
+}
+.fitCard .scene {
+  isolation: auto;
+  background: transparent;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  padding: 2% 5%;
+  gap: 2%;
+  container-type: size;
+}
+.fitCard .scene .pic:nth-child(n) {
+  position: static;
+  width: min(46cqw, 48cqh);
+  place-self: center;
+  transform: rotate(-5deg);
+  overflow: hidden;
+}
+.fitCard .scene .pic:nth-child(2) {
+  grid-row: 1/3;
+  grid-column: 2;
+  width: min(60cqw, 88cqh);
+  transform: rotate(6deg);
+}
+.fitCard .scene .pic:nth-child(3) {
+  width: min(40cqw, 42cqh);
+  transform: rotate(6deg);
+}
+.fitCard .scene .pic:nth-child(4) {
+  position: absolute;
+  width: min(32cqw, 36cqh);
+  top: 33%;
+  left: 25%;
+  transform: rotate(8deg);
+}
+.choices {
+  gap: 22px;
+  padding: 16px 0 0;
+}
+.choices button:not(.primary) {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  padding: 0;
+  font-size: 24px;
+  background: white;
+  color: #ce3548;
+  border: 1px solid #efc5ca;
+  box-shadow: 0 4px 12px #0001;
+}
+.choices button:last-child:not(.primary) {
+  color: #09874e;
+  border-color: #a6dbbd;
+  font-size: 28px;
+}
+.tools {
+  gap: 3px;
+}
+.tools button {
+  color: #62655b;
+}
+.tools button:first-child,
+.tools button:last-child {
+  font-size: 21px;
+}
+@media (max-width: 760px) {
+  body:not(.immersive) .deck {
+    height: calc(100dvh - 133px);
+  }
+}
+@media (max-height: 660px) {
+  .choices {
+    padding-top: 8px;
+  }
+  .choices button:not(.primary) {
+    width: 42px;
+    height: 42px;
+  }
+  .tools button,
+  .deckBar button {
+    padding: 5px 8px;
+  }
+  .pieces {
+    padding: 4px;
+    font-size: 12px;
+  }
+  .cardTitle small {
+    display: none;
+  }
+}
+@media (max-height: 475px) {
+  body:has(.deck) {
+    overflow: auto;
+  }
+  .deck.hero {
+    min-height: 410px;
+    margin-bottom: 70px;
+  }
+}
+.fitCard .scene .pic:nth-child(4) {
+  right: auto;
+  place-self: start;
+  left: 24%;
+  top: 39%;
+}
+.fitCard.moving:before,
+.fitCard.moving:after {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fitCard,
+  .fitCard:before,
+  .fitCard:after {
+    transition: none;
+  }
+}
+@media (min-width: 650px) {
+  .fitCard .scene .pic:nth-child(4) {
+    left: 38%;
+    top: 34%;
+  }
+}

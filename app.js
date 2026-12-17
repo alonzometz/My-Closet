@@ -152,6 +152,7 @@ function tiles(list) {
   );
 }
 function go(n) {
+  focusFit(false);
   selection = null;
   page = n;
   filter = -1;
@@ -161,6 +162,7 @@ function go(n) {
   render();
 }
 function render() {
+  settle();
   $("nav").innerHTML = pages
     .map((x, i) => btn(x, "go(" + i + ")", page === i ? "active" : ""))
     .join("");
@@ -188,6 +190,17 @@ function today() {
     ids = looks[index],
     date = new Date(),
     hour = date.getHours();
+  if (ids)
+    return `<section class="deck hero">
+ <div class=deckBar><button class=exitFit onclick="focusFit(false)" aria-label="Close full screen">✕</button><span class=eyebrow>Today’s picks${user ? "" : " · Demo"}</span>
+ <button onclick="weather()">${d.temp}°F ⌄</button><button class=openFit aria-label="Full screen" onclick="focusFit(true)">⛶</button></div>
+ <article class=fitCard>
+ <div class=cardTitle><h2>${d.temp < 65 ? "Easy layers" : d.temp >= 75 ? "Light & breezy" : "Everyday ease"}</h2><small>${esc(d.style)} · ${d.rain >= 40 ? "Bring an umbrella" : d.temp < 65 ? "Layer up" : "Keep it light"}</small></div>
+ <div class=scene>${ids.map((id) => pic(item(id))).join("")}</div>
+ <div class=pieces>${ids.map((id) => esc(item(id).name)).join(" · ")}</div>
+ </article>
+ <div class=choices><button onclick="fling(-1)" aria-label="Pass">✕</button><button class=primary onclick="fling(0)">↑ Wear this</button><button onclick="fling(1)" aria-label="Like and save">♥</button></div>
+ <div class=tools>${btn("‹", "stepLook(-1)") + btn(d.saved.some((x) => same(x, ids)) ? "♥ Saved" : "♡ Save", "bookmark()") + btn("Swap", "swap()") + btn("Shuffle", "shuffle()") + btn("›", "stepLook(1)")}</div></section>`;
   return `<div class=row><div><span class=eyebrow>${date.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })} ${user ? "" : " · Demo"}</span><h1>Good ${hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}${d.name ? ", " + esc(d.name) : ""}</h1></div>
 ${btn("<svg viewBox='0 0 40 40'><circle cx=16 cy=16 r=9 fill='#e7bc62' stroke=none /><path fill='#fafafa' d='M9 33a6 6 0 0 1 0-12 10 10 0 0 1 19 1 6 6 0 0 1 0 11Z'/></svg><b>" + d.temp + "°F</b><span>" + esc(d.city || "Set location") + " ⌄<br><small>" + esc(d.forecast || "Manual weather") + "</small></span>", "weather()", "weather")}</div>
 <div class=hero><div class=scene style="touch-action:pinch-zoom">${(
@@ -201,17 +214,7 @@ ${btn("<svg viewBox='0 0 40 40'><circle cx=16 cy=16 r=9 fill='#e7bc62' stroke=no
     .join(
       "",
     )}</div><div class=copy><span class=eyebrow>✧ &nbsp; Today’s pick &nbsp; / &nbsp; ${d.style}</span>
-${
-  ids
-    ? `<h2>${d.temp < 65 ? "Easy layers" : d.temp >= 75 ? "Light & breezy" : "Everyday ease"}</h2>
-<p>${ids.map((id) => esc(item(id).name)).join(" · ")}</p>
-<small>${d.temp < 65 ? "An extra layer for the chill." : "Keep it simple in the warmer weather."} ${d.rain >= 40 ? "Bring an umbrella." : ""}</small>
-<div class=actions>${btn("← Pass", "vote(-1)") + btn("↑ Wear this", "wear(looks[index])", "primary") + btn("Like ♥ →", "vote(1)")}</div>
-<small>Swipe the outfit or tap above. Likes go to Saved outfits.</small>
-<div class=actions>${btn(d.saved.some((x) => same(x, ids)) ? "♥ Saved" : "♡ Save", "bookmark()") + btn("Swap", "swap()")}</div>
-<div class=row><div>${btn("‹", "stepLook(-1)")} <small aria-live=polite>Look · ${index + 1} / ${looks.length}</small> ${btn("›", "stepLook(1)")}</div>${btn("Shuffle &nbsp; ↻", "shuffle()")}</div>`
-    : `<h2>Build your look</h2><p>Add or clean weather-ready pieces in these categories · ${missing}</p>${btn("＋ Add item", "edit()", "primary")}`
-}</div></div>
+<h2>Build your look</h2><p>Add or clean weather-ready pieces in these categories · ${missing}</p>${btn("＋ Add item", "edit()", "primary")}</div></div>
 <div class=row><h2>My closet <small>(${d.items.length})</small></h2>${btn("View all &nbsp; →", "go(1)", "link")}</div>${tiles(d.items.slice(0, 6))}`;
 }
 const same = (a, b) => a.join() == b.join();
@@ -239,44 +242,105 @@ function vote(value) {
   generate();
   index = looks.findIndex((a) => same(a, next));
   save();
-  notice(value === 1 ? "Liked and saved" : "Passed · Fewer looks like this");
-  if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
-    $(".scene").animate(
-      [
-        { opacity: 0.3, transform: "translateX(" + -value * 60 + "px)" },
-        { opacity: 1, transform: "none" },
-      ],
-      { duration: 210 },
-    );
 }
-let gesture;
-main.addEventListener(
-  "touchstart",
-  (e) => {
-    gesture =
-      e.touches.length === 1 && e.target.closest(".scene")
-        ? e.touches[0]
-        : null;
-  },
-  { passive: true },
-);
-main.addEventListener("touchcancel", () => (gesture = null));
-main.addEventListener(
-  "touchend",
-  (e) => {
-    if (!gesture) return;
-    const end = e.changedTouches[0],
-      dx = end.clientX - gesture.clientX,
-      dy = end.clientY - gesture.clientY;
-    gesture = null;
-    if (Math.abs(dx) > 50 && Math.abs(dx) > 1.6 * Math.abs(dy))
-      vote(dx < 0 ? -1 : 1);
-    else if (dy < -90 && -dy > 1.8 * Math.abs(dx) && looks[index])
-      wear(looks[index]);
-  },
-  { passive: true },
-);
-
+let drag;
+const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+function focusFit(open) {
+  document.body.classList.toggle("immersive", open);
+  $("header").inert = open;
+  if (open) $(".exitFit").focus();
+  else $(".openFit")?.focus();
+}
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !modal.open) focusFit(false);
+});
+function paint(card, x, y) {
+  const vertical = y < 0 && -y > Math.abs(x) * 1.35;
+  const action = vertical ? "Wear" : x > 0 ? "Like" : "Pass";
+  const strength = Math.min(1, (vertical ? -y : Math.abs(x)) / 80);
+  card.dataset.action = action;
+  card.style.setProperty("--strength", strength);
+  card.style.setProperty(
+    "--ink",
+    vertical ? "#345597" : x > 0 ? "#087647" : "#c33442",
+  );
+  if (!reduced())
+    card.style.transform =
+      "translate(" +
+      x +
+      "px," +
+      (vertical ? y : y * 0.2) +
+      "px) rotate(" +
+      x * 0.045 +
+      "deg)";
+}
+function settle() {
+  if (!drag) return;
+  const { card } = drag;
+  drag = null;
+  card.classList.remove("moving");
+  card.style.transform = "";
+  card.style.setProperty("--strength", 0);
+}
+function fling(direction) {
+  const card = $(".fitCard");
+  if (!card || !looks[index]) return;
+  const box = card.getBoundingClientRect();
+  if (!drag) paint(card, direction * 4, direction ? 0 : -5);
+  const start = card.style.transform;
+  drag = null;
+  const copy = card.cloneNode(true);
+  copy.inert = true;
+  copy.classList.add("flying");
+  Object.assign(copy.style, {
+    width: card.offsetWidth + "px",
+    height: card.offsetHeight + "px",
+    top: box.top + (box.height - card.offsetHeight) / 2 + "px",
+    left: box.left + (box.width - card.offsetWidth) / 2 + "px",
+  });
+  copy.style.setProperty("--strength", 1);
+  document.body.append(copy);
+  const angle = start.match(/rotate\((.*?)\)/)?.[0] || "rotate(0deg)";
+  const end = direction
+    ? "translateX(" + direction * 110 + "vw) rotate(" + direction * 24 + "deg)"
+    : "translateY(-110vh)";
+  copy.animate(
+    reduced()
+      ? [{ opacity: 1 }, { opacity: 0 }]
+      : [{ transform: angle }, { transform: end, opacity: 0.6 }],
+    { duration: reduced() ? 120 : 300, easing: "ease-in" },
+  ).onfinish = () => copy.remove();
+  settle();
+  card.style.transform = "";
+  card.style.setProperty("--strength", 0);
+  card.classList.remove("moving");
+  if (direction) vote(direction);
+  else wear(looks[index]);
+}
+main.addEventListener("pointerdown", (e) => {
+  const card = e.target.closest(".fitCard");
+  if (!card || e.button !== 0 || !e.isPrimary) return;
+  card.setPointerCapture(e.pointerId);
+  drag = { card, x: e.clientX, y: e.clientY, id: e.pointerId };
+  card.classList.add("moving");
+});
+main.addEventListener("pointermove", (e) => {
+  if (drag?.id === e.pointerId)
+    paint(drag.card, e.clientX - drag.x, e.clientY - drag.y);
+});
+main.addEventListener("pointerup", (e) => {
+  if (drag?.id !== e.pointerId) return;
+  const x = e.clientX - drag.x,
+    y = e.clientY - drag.y;
+  paint(drag.card, x, y);
+  if (Math.abs(x) >= 64 && Math.abs(x) > Math.abs(y) * 1.25)
+    fling(Math.sign(x));
+  else if (y <= -95 && -y > Math.abs(x) * 1.5) fling(0);
+  else settle();
+});
+main.addEventListener("lostpointercapture", (e) => {
+  if (drag?.id === e.pointerId) settle();
+});
 const kinds =
   "Jacket|T-shirt|Jeans|Sneakers|Bomber jacket|T-shirt|Chinos|Loafers|Hoodie|Shirt|Trousers|Sneakers|Coat|Sweater|Shorts|Boots|Jacket|T-shirt|Jeans|Sneakers|Trench coat|Polo|Trousers|Boots|Leather jacket|Tank|Shorts|Sandals|Windbreaker|Sweatshirt|Joggers|Sneakers".split(
     "|",
