@@ -142,7 +142,7 @@ function tiles(list) {
       .map((x) => {
         const checked = selection?.has(x.id);
         const action = selection ? "togglePiece" : "edit";
-        return `<button class="tile" onclick="${action}(${x.id},this)" ${selection ? `aria-pressed="${checked}" style="box-shadow:0 0 0 2px ${checked ? "#33472f" : "transparent"}"` : ""}><div>${pic(x)}</div><p>${selection ? (checked ? "☑ " : "☐ ") : ""}${esc(x.name)}${x.dirty ? " · Laundry" : ""}</p></button>`;
+        return `<button class="tile" onclick="${action}(${x.id},this)" ${selection ? `aria-pressed="${checked}" style="box-shadow:0 0 0 2px ${checked ? "#33472f" : "transparent"}"` : ""}><div>${pic(x)}</div><p>${selection ? (checked ? "☑ " : "☐ ") : ""}${esc(x.name)}${x.sample ? " · Sample image" : ""}${x.dirty ? " · Laundry" : ""}</p></button>`;
       })
       .join("") +
     "</div>" +
@@ -223,7 +223,7 @@ function today() {
     hour = date.getHours();
   return `<div class=row><div><span class=eyebrow>${date.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })} ${user ? "" : " · Demo"}</span><h1>Good ${hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}${d.name ? ", " + esc(d.name) : ""}</h1></div>
 ${btn("<svg viewBox='0 0 40 40'><circle cx=16 cy=16 r=9 fill='#e7bc62' stroke=none /><path fill='#fafafa' d='M9 33a6 6 0 0 1 0-12 10 10 0 0 1 19 1 6 6 0 0 1 0 11Z'/></svg><b>" + d.temp + "°F</b><span>" + esc(d.city || "Set location") + " ⌄<br><small>" + esc(d.forecast || "Manual weather") + "</small></span>", "weather()", "weather")}</div>
-<div class=hero><div class=scene>${(
+<div class=hero><div class=scene style="touch-action:pan-y pinch-zoom">${(
     ids ||
     d.items
       .filter(eligible)
@@ -240,12 +240,236 @@ ${
 <p>${ids.map((id) => esc(item(id).name)).join(" · ")}</p>
 <small>${d.temp < 65 ? "An extra layer for the chill." : "Keep it simple in the warmer weather."} ${d.rain >= 40 ? "Bring an umbrella." : ""}</small>
 <div class=actions>${btn("✓ &nbsp; Wear this", "wear(looks[index])", "primary") + btn(d.saved.some((x) => same(x, ids)) ? "♥ Saved" : "♡ Save", "bookmark()") + btn("Swap", "swap()")}</div>
-<div class=row><small>Look ${index + 1} of ${looks.length}</small>${btn("Shuffle &nbsp; ↻", "shuffle()")}</div>`
+<div class=row><div>${btn("‹", "stepLook(-1)")} <small aria-live=polite>Swipe · ${index + 1} / ${looks.length}</small> ${btn("›", "stepLook(1)")}</div>${btn("Shuffle &nbsp; ↻", "shuffle()")}</div>`
     : `<h2>Build your look</h2><p>Add or clean weather-ready pieces in these categories · ${missing}</p>${btn("＋ Add item", "edit()", "primary")}`
 }</div></div>
 <div class=row><h2>My closet <small>(${d.items.length})</small></h2>${btn("View all &nbsp; →", "go(1)", "link")}</div>${tiles(d.items.slice(0, 6))}`;
 }
 const same = (a, b) => a.join() == b.join();
+function stepLook(delta) {
+  if (looks.length < 2) return notice("No other combinations available");
+  index = (index + delta + looks.length) % looks.length;
+  render();
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+    $(".scene").animate(
+      [
+        { opacity: 0.5, transform: "translateX(" + delta * 22 + "px)" },
+        { opacity: 1, transform: "none" },
+      ],
+      { duration: 200 },
+    );
+}
+let gesture;
+main.addEventListener(
+  "touchstart",
+  (e) => {
+    gesture =
+      e.touches.length === 1 && e.target.closest(".scene")
+        ? e.touches[0]
+        : null;
+  },
+  { passive: true },
+);
+main.addEventListener("touchcancel", () => (gesture = null));
+main.addEventListener(
+  "touchend",
+  (e) => {
+    if (!gesture) return;
+    const end = e.changedTouches[0],
+      dx = end.clientX - gesture.clientX,
+      dy = end.clientY - gesture.clientY;
+    gesture = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > 1.6 * Math.abs(dy))
+      stepLook(dx < 0 ? 1 : -1);
+  },
+  { passive: true },
+);
+
+const kinds =
+  "Jacket|T-shirt|Jeans|Sneakers|Bomber jacket|T-shirt|Chinos|Loafers|Hoodie|Shirt|Trousers|Sneakers|Coat|Sweater|Shorts|Boots|Jacket|T-shirt|Jeans|Sneakers|Trench coat|Polo|Trousers|Boots|Leather jacket|Tank|Shorts|Sandals|Windbreaker|Sweatshirt|Joggers|Sneakers".split(
+    "|",
+  );
+const palette = {
+  Pink: "#ed94bb",
+  Red: "#c93738",
+  Burgundy: "#752539",
+  Orange: "#ee8237",
+  Yellow: "#efcc4b",
+  Green: "#34724d",
+  Olive: "#777549",
+  Blue: "#4878bd",
+  Navy: "#222e51",
+  Purple: "#754392",
+  Brown: "#754733",
+  Khaki: "#bba077",
+  Cream: "#ede3cb",
+  White: "#fafafa",
+  Grey: "#969696",
+  Black: "#202020",
+};
+function rgb(hex) {
+  return hex
+    .slice(1)
+    .match(/../g)
+    .map((x) => parseInt(x, 16));
+}
+function distance(a, b) {
+  return Math.hypot(...a.map((v, i) => v - b[i]));
+}
+let sheets;
+function sheetImages() {
+  return (sheets ??= Promise.all(
+    ["wardrobe.webp", "extras.webp"].map(async (src) => {
+      let im = new Image();
+      im.src = src;
+      await im.decode();
+      return im;
+    }),
+  ));
+}
+async function sample(i, size) {
+  const image = (await sheetImages())[i >> 4],
+    w = image.width / 4;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  canvas
+    .getContext("2d")
+    .drawImage(
+      image,
+      (i % 4) * w,
+      Math.floor((i % 16) / 4) * w,
+      w,
+      w,
+      0,
+      0,
+      size,
+      size,
+    );
+  return canvas;
+}
+// Compare normalized silhouettes on a small grid, ignoring the surrounding margin.
+function signature(canvas) {
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const ctx = c.getContext("2d");
+  ctx.drawImage(canvas, 0, 0, 64, 64);
+  const pixels = ctx.getImageData(0, 0, 64, 64).data;
+  const read = (i) => Array.from(pixels.slice(i * 4, i * 4 + 3));
+  const edge = [65, 126, 3969, 4030].map(read);
+  const bg = [0, 1, 2].map((k) => edge.reduce((s, v) => s + v[k], 0) / 4);
+  const points = [];
+  let left = 64,
+    right = 0,
+    top = 64,
+    bottom = 0;
+  for (let y = 1; y < 63; y++)
+    for (let x = 1; x < 63; x++) {
+      let color = read(y * 64 + x);
+      if (distance(color, bg) < 42) continue;
+      points.push({ x, y, color });
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+    }
+  if (points.length < 120 || points.length > 3670) return null;
+  const w = right - left + 1,
+    h = bottom - top + 1,
+    grid = Array(100).fill(0);
+  for (const p of points)
+    grid[
+      Math.floor(((p.y - top) * 10) / h) * 10 +
+        Math.floor(((p.x - left) * 10) / w)
+    ] += 100 / (w * h);
+  for (let k = 0; k < 100; k++) {
+    const x = k % 10,
+      y = Math.floor(k / 10);
+    const span = (i, n) =>
+      Math.ceil(((i + 1) * n) / 10) - Math.ceil((i * n) / 10);
+    grid[k] *= (w * h) / (100 * span(x, w) * span(y, h) || 1);
+  }
+  const median = [0, 1, 2].map(
+    (k) =>
+      points.map((p) => p.color[k]).sort((a, b) => a - b)[points.length >> 1],
+  );
+  return {
+    grid,
+    ratio: (w * canvas.width) / (h * canvas.height),
+    color: Object.keys(palette).sort(
+      (a, b) =>
+        distance(rgb(palette[a]), median) - distance(rgb(palette[b]), median),
+    )[0],
+  };
+}
+let references;
+async function recognize(canvas) {
+  const input = signature(canvas);
+  if (!input) return [];
+  references ??= Promise.all(
+    kinds.map(async (_, i) => signature(await sample(i, 400))),
+  );
+  const scores = (await references)
+    .map((r, i) => ({
+      i,
+      score: r
+        ? Math.abs(input.ratio - r.ratio) * 13 +
+          r.grid.reduce((s, v, k) => s + Math.abs(v - input.grid[k]), 0)
+        : Infinity,
+    }))
+    .sort((a, b) => a.score - b.score);
+  return [
+    ...new Set(
+      scores
+        .filter((x) => x.score < Math.min(49, scores[0].score + 15))
+        .map((x) => input.color + " " + kinds[x.i]),
+    ),
+  ].slice(0, 3);
+}
+let suggestions = [],
+  photoVersion = 0;
+function suggest(list, label) {
+  suggestions = list;
+  $("#suggestions").innerHTML =
+    "<small>" +
+    esc(label) +
+    "</small><div class=actions>" +
+    list.map((s, i) => btn(esc(s), "chooseSuggestion(" + i + ")")).join("") +
+    "</div>";
+}
+function chooseSuggestion(i) {
+  const s = suggestions[i];
+  $("#desc").value = s;
+  detect(s);
+  $("#suggestions").textContent = "Selected · " + s;
+}
+function templateIndex(s) {
+  if (/sweatshirt|crewneck/i.test(s)) return 29;
+  if (/sneaker|nike air|shoes/i.test(s)) return 3;
+  if (/pants/i.test(s)) return 10;
+  return kinds.findIndex((k) => s.toLowerCase().includes(k.toLowerCase()));
+}
+async function illustrate(name) {
+  const i = templateIndex(name);
+  if (i < 0) return;
+  const c = await sample(i, 320),
+    ctx = c.getContext("2d");
+  const tone = Object.keys(palette).find((k) =>
+    name.toLowerCase().split(/\s+/).includes(k.toLowerCase()),
+  );
+  if (tone) {
+    const image = ctx.getImageData(0, 0, 320, 320),
+      a = image.data,
+      base = rgb(palette[tone]);
+    for (let j = 0; j < a.length; j += 4) {
+      const l = (a[j] + a[j + 1] + a[j + 2]) / 3;
+      if (l < 236)
+        for (let k = 0; k < 3; k++) a[j + k] = base[k] * (0.5 + l / 300);
+    }
+    ctx.putImageData(image, 0, 0);
+  }
+  return c.toDataURL("image/jpeg", 0.78);
+}
+
 function shuffle() {
   if (looks.length < 2) return notice("No other combinations available");
   index =
@@ -365,21 +589,32 @@ function refresh() {
   $("section").innerHTML = selectionBar() + tiles(matches());
 }
 function edit(id) {
+  photoVersion++;
   draft = {
     ...(item(id) || { id: Date.now(), added: Date.now(), c: 1, name: "" }),
   };
   pop(
     id != null ? "Edit piece" : "Add a piece",
-    `<div id=preview>${pic(draft)}</div><label>Photo or camera<input type=file accept="image/*" onchange="photo(this.files[0])"></label>
-<label>Describe your piece<input id=desc placeholder="Baggy khaki Abercrombie jeans" value="${esc(draft.name)}" oninput="detect(this.value)"></label>
-<label>Confirm category<select id=category>${options(cats, draft.c)}</select></label>
+    `<div id=preview>${pic(draft)}</div><small>Lay one piece flat on a contrasting plain surface. Include the whole item.</small><label>Photo or camera<input type=file accept="image/*" onchange="photo(this.files[0])"></label>
+<label>Describe your piece<input id=desc placeholder="Pink Sp5der sweatshirt" value="${esc(draft.name)}" oninput="detect(this.value)"></label>
+<div id=suggestions aria-live=polite></div><label>Confirm category<select id=category>${options(cats, draft.c)}</select></label>
 <label>Price in USD (optional)<input type=number min=0 id=price value="${esc(draft.price)}"></label>
 <label><input type=checkbox id=dirty ${draft.dirty ? "checked" : ""}> In laundry</label> &nbsp; <label><input type=checkbox id=fav ${draft.fav ? "checked" : ""}> Favorite</label>
 <p>${count(draft.id)} wears · Last worn ${d.logs.find((l) => l.ids.includes(draft.id))?.date || "never"}</p>
-<div class=actions>${btn("Save piece", "commit()", "primary") + (id != null ? btn("Delete", "removeItem()") : "")}</div>`,
+<div class=actions>${btn("Save piece", "commit()", "primary") + (id != null ? btn("Delete", "removeItem()") : btn("Save & add next", "commit(true)"))}</div>`,
   );
 }
 function detect(s) {
+  const name = s.trim().replace(/abercrombiee\b/gi, "Abercrombie");
+  suggest(
+    name.length > 2 ? [name] : [],
+    draft.photo
+      ? "Use description"
+      : templateIndex(name) >= 0
+        ? "Suggested entry · sample image, exact product unverified"
+        : "Use description",
+  );
+
   $("#category").value = /jacket|coat|hoodie|blazer|parka/i.test(s)
     ? 0
     : /pants|jeans|trousers|chinos|shorts|skirt/i.test(s)
@@ -390,12 +625,16 @@ function detect(s) {
 }
 async function photo(file) {
   if (!file) return;
-  const target = draft;
+  const target = draft,
+    version = ++photoVersion;
+  const saveButton = modal.querySelector("button.primary");
+  saveButton.disabled = true;
+  suggest([], "Reading photo…");
   try {
     let im = await createImageBitmap(file),
       c = document.createElement("canvas"),
       size = 640;
-    if (draft !== target) return;
+    if (draft !== target || version !== photoVersion) return;
     c.width = c.height = size;
     let ctx = c.getContext("2d"),
       r = size / Math.max(im.width, im.height);
@@ -408,17 +647,48 @@ async function photo(file) {
       im.width * r,
       im.height * r,
     );
-    draft.photo = c.toDataURL("image/jpeg", 0.8);
+    draft.photo = c.toDataURL("image/jpeg", 0.76);
+    draft.sample = false;
+    const cropped = document.createElement("canvas");
+    cropped.width = Math.round(im.width * r);
+    cropped.height = Math.round(im.height * r);
+    cropped.getContext("2d").drawImage(im, 0, 0, cropped.width, cropped.height);
+    im.close();
+
     $("#preview").innerHTML = pic(draft);
+    const original = $("#desc").value;
+    const guesses = await recognize(cropped).catch(() => []);
+    if (version !== photoVersion || $("#desc").value !== original) return;
+    if (!original && guesses.length) {
+      $("#desc").value = guesses[0];
+      detect(guesses[0]);
+    }
+    suggest(
+      guesses,
+      guesses.length
+        ? "Photo estimates · check color and type"
+        : "No clear match. Type a description.",
+    );
   } catch {
-    alert("Try a JPEG or PNG image.");
+    suggest([], "Try a JPEG or PNG image.");
+  } finally {
+    if (version === photoVersion) saveButton.disabled = false;
   }
 }
-function commit() {
+async function commit(again = false) {
+  if (modal.querySelector("button.primary").disabled) return;
   let name = $("#desc")
     .value.trim()
     .replace(/abercrombiee\b/gi, "Abercrombie");
   if (!name) return alert("Enter a description");
+  if ((!draft.photo || draft.sample) && draft.img == null) {
+    const target = draft,
+      v = photoVersion;
+    const preview = await illustrate(name).catch(() => null);
+    if (target !== draft || v !== photoVersion || !modal.open) return;
+    draft.photo = preview;
+    draft.sample = !!preview;
+  }
   Object.assign(draft, {
     name,
     c: +$("#category").value,
@@ -430,7 +700,9 @@ function commit() {
   else d.items.unshift(draft);
   index = 0;
   save();
+  if (again) edit();
 }
+
 function removeItem() {
   if (!confirm("Remove this item and its saved outfits?")) return;
   removePieces(new Set([draft.id]));
