@@ -1,0 +1,581 @@
+const $ = (s) => document.querySelector(s),
+  main = $("main"),
+  modal = $("dialog"),
+  cats = ["Layers", "Tops", "Bottoms", "Shoes"],
+  pages = ["Today", "My closet", "Outfits", "Insights"];
+const esc = (x) =>
+  String(x ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll('"', "&quot;");
+const names =
+  "Sage chore jacket|Ivory crew tee|Straight blue jeans|White court sneakers|Suede bomber|Black cotton tee|Khaki chinos|Leather loafers|Navy hoodie|Oxford shirt|Black trousers|Grey runners|Wool overcoat|Cable sweater|Cargo shorts|Black boots|Denim jacket|Burgundy tee|Ivory jeans|Green sneakers|Camel trench coat|Navy polo|Brown trousers|Tan boots|Leather jacket|Charcoal tank|Beige shorts|Black sandals|Red windbreaker|Grey sweatshirt|Navy joggers|Canvas sneakers".split(
+    "|",
+  );
+function fresh(demo = false) {
+  return {
+    name: demo ? "Alex" : "",
+    items: demo
+      ? names.map((name, id) => ({
+          name,
+          id,
+          img: id,
+          c: id % 4,
+          added: Date.now(),
+        }))
+      : [],
+    saved: [],
+    logs: [],
+    temp: 62,
+    city: "",
+    style: "Casual",
+  };
+}
+let user,
+  d = JSON.parse(localStorage.demo || "null") || fresh(true),
+  page = 0,
+  index = 0,
+  filter = -1,
+  query = "",
+  locks = [],
+  looks = [],
+  draft,
+  timer,
+  queue = Promise.resolve();
+function notice(t) {
+  clearTimeout(timer);
+  $("#toast").textContent = t;
+  $("#toast").hidden = false;
+  timer = setTimeout(() => ($("#toast").hidden = true), 3000);
+}
+async function api(url, payload = {}) {
+  let r = await fetch("/" + url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+    result = await r.json();
+  if (!r.ok) throw Error(result);
+  return result;
+}
+function save() {
+  if (user) {
+    let data = structuredClone(d);
+    queue = queue
+      .then(() => api("save", { data }))
+      .catch((e) => alert("Could not save. " + e.message));
+  } else
+    try {
+      localStorage.demo = JSON.stringify(d);
+    } catch {
+      alert("Demo storage full. Remove a photo or create an account.");
+    }
+  modal.close();
+  render();
+}
+const btn = (label, action, cls = "") =>
+  `<button class="${cls}" onclick="${action}">${label}</button>`;
+const options = (arr, val) =>
+  arr
+    .map(
+      (x, i) =>
+        `<option value="${i}" ${i == val ? "selected" : ""}>${x}</option>`,
+    )
+    .join("");
+function pop(title, body) {
+  modal.innerHTML =
+    "<div class=row><h3>" +
+    title +
+    "</h3>" +
+    btn("✕", "modal.close()", "link") +
+    "</div>" +
+    body;
+  modal.showModal();
+}
+function account() {
+  pop(
+    user ? "Your profile" : "Demo wardrobe",
+    `<p>${user ? "Signed in as " + esc(user) : "Sample data stays in this browser. Create an account to start with an empty personal closet."}</p>
+<label>First name<input id=first value="${esc(d.name)}"></label>
+<label>Preferred style<select id=style>${["Casual", "Work", "Sport"].map((x) => "<option " + (d.style === x ? "selected" : "") + ">" + x + "</option>").join("")}</select></label>
+${btn("Update preferences", "d.name=$('#first').value;d.style=$('#style').value;go(0);save()")}
+${user ? "<div class=actions>" + btn("Sign out", "leave(false)") + btn("Delete account", "leave(true)") + "</div>" : `<hr><label>Username<input id=login></label><label>Password · 10+ characters<input id=pw type=password></label><div class=actions>${btn("Create account", "auth('register')", "primary") + btn("Sign in", "auth('login')")}</div>`}`,
+  );
+}
+async function leave(remove) {
+  if (remove && !confirm("Permanently delete your account and photos?")) return;
+  await queue;
+  await api(remove ? "delete" : "logout");
+  location.reload();
+}
+async function auth(path) {
+  try {
+    let r = await api(path, {
+      name: $("#login").value,
+      password: $("#pw").value,
+    });
+    user = r.name;
+    d = r.data ? JSON.parse(r.data) : fresh();
+    go(0);
+    save();
+    if (!r.data) account();
+  } catch (e) {
+    alert(e.message);
+  }
+}
+const item = (id) => d.items.find((x) => x.id === id);
+function pic(x) {
+  if (!x) return "";
+  let style = x.photo?.startsWith("data:image/jpeg;base64,")
+    ? "background:center/contain no-repeat url(" +
+      x.photo.replace(/[^A-Za-z0-9/:;,+=]/g, "") +
+      ")"
+    : x.img != null
+      ? `background-image:url(${x.img >= 16 ? "extras" : "wardrobe"}.webp);background-position:${((x.img % 4) * 100) / 3}% ${(Math.floor((x.img % 16) / 4) * 100) / 3}%`
+      : "display:grid;place-items:center;background:#dfdfd5;border-radius:12px;overflow:auto";
+  return `<span role=img aria-label="${esc(x.name)}" class=pic style="${style}">${x.photo || x.img != null ? "" : esc(x.name)}</span>`;
+}
+function tiles(list) {
+  return (
+    "<div class=grid>" +
+    list
+      .map((x) =>
+        btn(
+          "<div>" +
+            pic(x) +
+            "</div><p>" +
+            esc(x.name) +
+            (x.dirty ? " · Laundry" : "") +
+            "</p>",
+          "edit(" + x.id + ")",
+          "tile",
+        ),
+      )
+      .join("") +
+    "</div>" +
+    (list.length
+      ? ""
+      : "<p>No pieces here yet. Use Add item to get started.</p>")
+  );
+}
+function go(n) {
+  page = n;
+  filter = -1;
+  query = "";
+  index = 0;
+  locks = [];
+  render();
+}
+function render() {
+  $("nav").innerHTML = pages
+    .map((x, i) => btn(x, "go(" + i + ")", page === i ? "active" : ""))
+    .join("");
+  $("#profile").textContent = (d.name || user || "A")[0].toUpperCase();
+  main.innerHTML = [today, closet, outfits, insights][page]();
+}
+function eligible(x) {
+  return (
+    !x.dirty &&
+    !(d.temp < 65 && /shorts|sandals|tank/i.test(x.name)) &&
+    !(d.temp >= 74 && /sweater|sweatshirt|hoodie|coat|boots/i.test(x.name)) &&
+    !(d.temp >= 55 && /wool overcoat/i.test(x.name))
+  );
+}
+const count = (id) => d.logs.filter((l) => l.ids.includes(id)).length;
+function generate() {
+  let groups = (d.temp < 65 ? [0, 2, 3, 1] : [1, 2, 3]).map((c) =>
+    d.items.filter((x) => x.c === c && eligible(x)),
+  );
+  let missing = groups
+    .map((g, i) =>
+      g.length ? "" : cats[(d.temp < 65 ? [0, 2, 3, 1] : [1, 2, 3])[i]],
+    )
+    .filter(Boolean);
+  locks = locks.filter((id) => groups.some((g) => g.some((x) => x.id === id)));
+  let combinations = [[]];
+  for (let g of groups) {
+    let pin = g.find((x) => locks.includes(x.id));
+    combinations = combinations.flatMap((a) =>
+      (pin ? [pin] : g.slice(0, 16)).map((x) => a.concat(x)),
+    );
+  }
+  const preference = {
+    Work: /oxford|loafer|trouser|chino/i,
+    Sport: /runner|hoodie|shorts/i,
+    Casual: /jean|tee|court|chore/i,
+  }[d.style];
+  looks = combinations
+    .map((a) => ({
+      ids: a.map((x) => x.id),
+      score: a.reduce(
+        (s, x) =>
+          s +
+          (preference.test(x.name) ? 3 : 0) +
+          (x.fav ? 2 : 0) -
+          Math.min(4, count(x.id)) +
+          (d.temp < 45 && /wool|sweater|boots/i.test(x.name) ? 5 : 0),
+        0,
+      ),
+    }))
+    .sort((a, b) => b.score - a.score)
+    .map((x) => x.ids);
+  index = index % looks.length || 0;
+  return missing.join(", ");
+}
+function today() {
+  let missing = generate(),
+    ids = looks[index],
+    date = new Date(),
+    hour = date.getHours();
+  return `<div class=row><div><span class=eyebrow>${date.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })} ${user ? "" : " · Demo"}</span><h1>Good ${hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}${d.name ? ", " + esc(d.name) : ""}</h1></div>
+${btn("<svg viewBox='0 0 40 40'><circle cx=16 cy=16 r=9 fill='#e7bc62' stroke=none /><path fill='#fafafa' d='M9 33a6 6 0 0 1 0-12 10 10 0 0 1 19 1 6 6 0 0 1 0 11Z'/></svg><b>" + d.temp + "°F</b><span>" + esc(d.city || "Set location") + " ⌄<br><small>" + esc(d.forecast || "Manual weather") + "</small></span>", "weather()", "weather")}</div>
+<div class=hero><div class=scene>${(
+    ids ||
+    d.items
+      .filter(eligible)
+      .slice(0, 3)
+      .map((x) => x.id)
+  )
+    .map((id) => pic(item(id)))
+    .join(
+      "",
+    )}</div><div class=copy><span class=eyebrow>✧ &nbsp; Today’s pick &nbsp; / &nbsp; ${d.style}</span>
+${
+  ids
+    ? `<h2>${d.temp < 65 ? "Easy layers" : d.temp >= 75 ? "Light & breezy" : "Everyday ease"}</h2>
+<p>${ids.map((id) => esc(item(id).name)).join(" · ")}</p>
+<small>${d.temp < 65 ? "An extra layer for the chill." : "Keep it simple in the warmer weather."} ${d.rain >= 40 ? "Bring an umbrella." : ""}</small>
+<div class=actions>${btn("✓ &nbsp; Wear this", "wear(looks[index])", "primary") + btn(d.saved.some((x) => same(x, ids)) ? "♥ Saved" : "♡ Save", "bookmark()") + btn("Swap", "swap()")}</div>
+<div class=row><small>Look ${index + 1} of ${looks.length}</small>${btn("Shuffle &nbsp; ↻", "shuffle()")}</div>`
+    : `<h2>Build your look</h2><p>Add or clean weather-ready pieces in these categories · ${missing}</p>${btn("＋ Add item", "edit()", "primary")}`
+}</div></div>
+<div class=row><h2>My closet <small>(${d.items.length})</small></h2>${btn("View all &nbsp; →", "go(1)", "link")}</div>${tiles(d.items.slice(0, 6))}`;
+}
+const same = (a, b) => a.join() == b.join();
+function shuffle() {
+  if (looks.length < 2) return notice("No other combinations available");
+  index =
+    (index + 1 + Math.floor(Math.random() * Math.min(12, looks.length - 1))) %
+    looks.length;
+  render();
+}
+function swap() {
+  pop(
+    "Keep your favorites",
+    looks[index]
+      .map(
+        (id) =>
+          `<p><label><input type=checkbox value=${id} ${locks.includes(id) ? "checked" : ""}> Lock ${esc(item(id).name)}</label></p>`,
+      )
+      .join("") +
+      btn(
+        "Apply & shuffle",
+        "locks=Array.from(modal.querySelectorAll('input:checked'),x=>+x.value);modal.close();index=0;render();shuffle()",
+        "primary",
+      ),
+  );
+}
+function bookmark() {
+  let a = looks[index],
+    i = d.saved.findIndex((b) => same(a, b));
+  if (i < 0) d.saved.push(a);
+  else d.saved.splice(i, 1);
+  save();
+}
+function wear(ids) {
+  if (ids.some((id) => item(id).dirty)) return notice("Check laundry first");
+  let date = new Date().toLocaleDateString();
+  if (d.logs.some((l) => l.date === date && same(l.ids, ids)))
+    return notice("Already logged today");
+  d.logs.unshift({ date, ids, time: Date.now() });
+  save();
+  notice("Logged in Outfits · Undo there");
+}
+function closet() {
+  return (
+    '<h1>My closet</h1><div class=actions><input placeholder="Search pieces" oninput="query=this.value;refresh()">' +
+    ["All", ...cats, "Favorites", "Laundry"]
+      .map((x, i) =>
+        btn(
+          x,
+          "filter=" + (i - 1) + ";render()",
+          filter === i - 1 ? "primary" : "",
+        ),
+      )
+      .join("") +
+    "</div><section>" +
+    tiles(matches()) +
+    "</section>"
+  );
+}
+function matches() {
+  return d.items.filter(
+    (x) =>
+      (filter < 0 ||
+        filter === x.c ||
+        (filter === 4 && x.fav) ||
+        (filter === 5 && x.dirty)) &&
+      x.name.toLowerCase().includes(query.toLowerCase()),
+  );
+}
+function refresh() {
+  $("section").innerHTML = tiles(matches());
+}
+function edit(id) {
+  draft = {
+    ...(item(id) || { id: Date.now(), added: Date.now(), c: 1, name: "" }),
+  };
+  pop(
+    id != null ? "Edit piece" : "Add a piece",
+    `<div id=preview>${pic(draft)}</div><label>Photo or camera<input type=file accept="image/*" onchange="photo(this.files[0])"></label>
+<label>Describe your piece<input id=desc placeholder="Baggy khaki Abercrombie jeans" value="${esc(draft.name)}" oninput="detect(this.value)"></label>
+<label>Confirm category<select id=category>${options(cats, draft.c)}</select></label>
+<label>Price in USD (optional)<input type=number min=0 id=price value="${esc(draft.price)}"></label>
+<label><input type=checkbox id=dirty ${draft.dirty ? "checked" : ""}> In laundry</label> &nbsp; <label><input type=checkbox id=fav ${draft.fav ? "checked" : ""}> Favorite</label>
+<p>${count(draft.id)} wears · Last worn ${d.logs.find((l) => l.ids.includes(draft.id))?.date || "never"}</p>
+<div class=actions>${btn("Save piece", "commit()", "primary") + (id != null ? btn("Delete", "removeItem()") : "")}</div>`,
+  );
+}
+function detect(s) {
+  $("#category").value = /jacket|coat|hoodie|blazer|parka/i.test(s)
+    ? 0
+    : /pants|jeans|trousers|chinos|shorts|skirt/i.test(s)
+      ? 2
+      : /sneaker|shoe|boot|loafer|nike air|sandal/i.test(s)
+        ? 3
+        : 1;
+}
+async function photo(file) {
+  if (!file) return;
+  const target = draft;
+  try {
+    let im = await createImageBitmap(file),
+      c = document.createElement("canvas"),
+      size = 640;
+    if (draft !== target) return;
+    c.width = c.height = size;
+    let ctx = c.getContext("2d"),
+      r = size / Math.max(im.width, im.height);
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, size, size);
+    ctx.drawImage(
+      im,
+      (size - im.width * r) / 2,
+      (size - im.height * r) / 2,
+      im.width * r,
+      im.height * r,
+    );
+    draft.photo = c.toDataURL("image/jpeg", 0.8);
+    $("#preview").innerHTML = pic(draft);
+  } catch {
+    alert("Try a JPEG or PNG image.");
+  }
+}
+function commit() {
+  let name = $("#desc")
+    .value.trim()
+    .replace(/abercrombiee\b/gi, "Abercrombie");
+  if (!name) return alert("Enter a description");
+  Object.assign(draft, {
+    name,
+    c: +$("#category").value,
+    dirty: $("#dirty").checked,
+    fav: $("#fav").checked,
+    price: $("#price").value,
+  });
+  if (item(draft.id)) Object.assign(item(draft.id), draft);
+  else d.items.unshift(draft);
+  index = 0;
+  save();
+}
+function removeItem() {
+  if (!confirm("Remove this item and its saved outfits?")) return;
+  d.items = d.items.filter((x) => x.id !== draft.id);
+  d.saved = d.saved.filter((a) => !a.includes(draft.id));
+  save();
+}
+function record(a, i, log = false) {
+  return (
+    "<div class=record>" +
+    a
+      .map(
+        (id) =>
+          "<div class=mini>" +
+          (item(id) ? pic(item(id)) : "Deleted") +
+          "</div>",
+      )
+      .join("") +
+    (log
+      ? d.logs[i].date + btn("Undo", "d.logs.splice(" + i + ",1);save()")
+      : btn("Wear this", "wear(d.saved[" + i + "])") +
+        btn("Remove", "d.saved.splice(" + i + ",1);save()")) +
+    "</div>"
+  );
+}
+function outfits() {
+  return (
+    "<div class=row><h1>Saved outfits</h1>" +
+    btn("＋ Build outfit", "build()", "primary") +
+    "</div>" +
+    (d.saved.map((a, i) => record(a, i)).join("") ||
+      "<p>Save a look from Today or build your own.</p>") +
+    "<h2>Wear history</h2>" +
+    (d.logs.map((l, i) => record(l.ids, i, true)).join("") ||
+      "<p>Choose Wear this to record a look.</p>")
+  );
+}
+function build() {
+  pop(
+    "Build an outfit",
+    cats
+      .map(
+        (c, i) =>
+          "<label>" +
+          c +
+          '<select><option value="">Skip</option>' +
+          d.items
+            .filter((x) => x.c === i && !x.dirty)
+            .map(
+              (x) => "<option value=" + x.id + ">" + esc(x.name) + "</option>",
+            )
+            .join("") +
+          "</select></label>",
+      )
+      .join("") + btn("Save outfit", "custom()", "primary"),
+  );
+}
+function custom() {
+  let a = Array.from(modal.querySelectorAll("select"), (x) => +x.value).filter(
+    Boolean,
+  );
+  if (!a.length) return alert("Choose a piece");
+  d.saved.push(a);
+  save();
+}
+function insights() {
+  let ranked = [...d.items].sort((a, b) => count(b.id) - count(a.id));
+  let idle = ranked.filter(
+    (x) =>
+      Date.now() -
+        Math.max(
+          x.keep || 0,
+          d.logs.find((l) => l.ids.includes(x.id))?.time || x.added,
+        ) >
+        90 * 86400000 &&
+      eligible(x) &&
+      !(x.c === 0 && d.temp >= 65),
+  );
+  return (
+    "<h1>Wardrobe insights</h1><p>" +
+    ranked.filter((x) => count(x.id)).length +
+    " of " +
+    ranked.length +
+    " pieces worn · $" +
+    ranked.reduce((s, x) => s + (+x.price || 0), 0).toFixed(2) +
+    " in recorded purchases</p><h2>Time to reconsider?</h2><p>Pieces unused for 90 days in the current season</p>" +
+    (idle
+      .map(
+        (x) =>
+          "<div class=record>" +
+          esc(x.name) +
+          btn("Style again", "go(0);locks=[" + x.id + "];render()") +
+          btn("Keep", "item(" + x.id + ").keep=Date.now();save()") +
+          btn("Sell", "sell(" + x.id + ")") +
+          "</div>",
+      )
+      .join("") || "<p>Nothing due for review yet.</p>") +
+    "<h2>Most worn</h2>" +
+    ranked
+      .map(
+        (x) =>
+          "<div class=record><div class=mini>" +
+          pic(x) +
+          "</div>" +
+          esc(x.name) +
+          " · " +
+          count(x.id) +
+          " wears " +
+          (x.price && count(x.id)
+            ? " · $" + (x.price / count(x.id)).toFixed(2) + " per wear"
+            : "") +
+          "</div>",
+      )
+      .join("")
+  );
+}
+function sell(id) {
+  pop(
+    "Resale draft",
+    '<textarea rows=7 style="width:100%">' +
+      esc(item(id).name) +
+      "\nSize — \nCondition — \nAsking price — </textarea>" +
+      btn(
+        "Copy listing",
+        "navigator.clipboard.writeText($('textarea').value).then(()=>modal.close())",
+      ),
+  );
+}
+function weather() {
+  pop(
+    "Local weather",
+    `<label>City<input id=city value="${esc(d.city)}"></label>${btn("Find forecast", "forecast($('#city').value)", "primary")}<p id=status></p><label>Or set temperature manually (°F)<input type=number id=temp value="${d.temp}"></label>${btn("Use temperature", "if($('#temp').value)applyWeather(+$('#temp').value)")}`,
+  );
+}
+function applyWeather(temp, city = "", forecast = "", rain = 0) {
+  Object.assign(d, { temp, city, forecast, rain });
+  index = 0;
+  save();
+}
+async function forecast(city, auto = false) {
+  if (!city) return;
+  if (!auto) $("#status").textContent = "Checking forecast…";
+  let target = d;
+  try {
+    const {
+      results: [place],
+    } = await (
+      await fetch(
+        "https://geocoding-api.open-meteo.com/v1/search?count=1&name=" +
+          encodeURIComponent(city),
+      )
+    ).json();
+    let { current, daily } = await (
+      await fetch(
+        `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&temperature_unit=fahrenheit&current=apparent_temperature&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto`,
+      )
+    ).json();
+    if (target !== d || (auto && modal.open)) return;
+    applyWeather(
+      Math.round(current.apparent_temperature),
+      place.name,
+      "Feels like · H " +
+        Math.round(daily.temperature_2m_max[0]) +
+        "° L " +
+        Math.round(daily.temperature_2m_min[0]) +
+        "° · " +
+        daily.precipitation_probability_max[0] +
+        "% rain",
+      daily.precipitation_probability_max[0],
+    );
+  } catch {
+    if (auto) {
+      d.forecast = "Cached · refresh failed";
+      render();
+    } else if ($("#status"))
+      $("#status").textContent =
+        "Weather unavailable. Try another city or set a temperature.";
+  }
+}
+api("me")
+  .then((r) => {
+    if (r) {
+      user = r.name;
+      d = r.data ? JSON.parse(r.data) : fresh();
+    }
+    render();
+    if (d.city) forecast(d.city, true);
+  })
+  .catch(() => {
+    render();
+    notice("Offline demo");
+  });
