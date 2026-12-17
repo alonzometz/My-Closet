@@ -1,0 +1,11 @@
+{
+  "name": "my-closet",
+  "private": true,
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test morning.test.mjs"
+  },
+  "dependencies": {
+    "web-push": "4.0.0"
+  }
+}

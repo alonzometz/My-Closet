@@ -11,7 +11,7 @@ with sync_playwright() as p:
  t.screenshot(path='home.png')
  t.set_viewport_size(dict(width=380,height=800))
  assert t.evaluate("document.body.scrollWidth<=380")
- click('♡ Save');click('✓ Wear this');click('Outfits');click('Undo')
+ click('♡ Save');click('↑ Wear this');click('Outfits');click('Undo')
  t.evaluate("applyWeather(38)")
  assert t.evaluate('looks.every(a=>!a.includes(14)&&!a.includes(26))')
  t.click('#profile')

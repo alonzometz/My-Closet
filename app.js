@@ -98,7 +98,7 @@ function account() {
     `<p>${user ? "Signed in as " + esc(user) : "Sample data stays in this browser. Create an account to start with an empty personal closet."}</p>
 <label>First name<input id=first value="${esc(d.name)}"></label>
 <label>Preferred style<select id=style>${["Casual", "Work", "Sport"].map((x) => "<option " + (d.style === x ? "selected" : "") + ">" + x + "</option>").join("")}</select></label>
-${btn("Update preferences", "d.name=$('#first').value;d.style=$('#style').value;go(0);save()")}
+${btn("Morning notifications", "morningSettings()")} ${btn("Update preferences", "d.name=$('#first').value;d.style=$('#style').value;go(0);save()")}
 ${user ? "<div class=actions>" + btn("Sign out", "leave(false)") + btn("Delete account", "leave(true)") + "</div>" : `<hr><label>Username<input id=login></label><label>Password · 10+ characters<input id=pw type=password></label><div class=actions>${btn("Create account", "auth('register')", "primary") + btn("Sign in", "auth('login')")}</div>`}`,
   );
 }
@@ -177,44 +177,11 @@ function eligible(x) {
 }
 const count = (id) => d.logs.filter((l) => l.ids.includes(id)).length;
 function generate() {
-  let groups = (d.temp < 65 ? [0, 2, 3, 1] : [1, 2, 3]).map((c) =>
-    d.items.filter((x) => x.c === c && eligible(x)),
-  );
-  let missing = groups
-    .map((g, i) =>
-      g.length ? "" : cats[(d.temp < 65 ? [0, 2, 3, 1] : [1, 2, 3])[i]],
-    )
-    .filter(Boolean);
-  locks = locks.filter((id) => groups.some((g) => g.some((x) => x.id === id)));
-  let combinations = [[]];
-  for (let g of groups) {
-    let pin = g.find((x) => locks.includes(x.id));
-    combinations = combinations.flatMap((a) =>
-      (pin ? [pin] : g.slice(0, 16)).map((x) => a.concat(x)),
-    );
-  }
-  const preference = {
-    Work: /oxford|loafer|trouser|chino/i,
-    Sport: /runner|hoodie|shorts/i,
-    Casual: /jean|tee|court|chore/i,
-  }[d.style];
-  looks = combinations
-    .map((a) => ({
-      ids: a.map((x) => x.id),
-      score: a.reduce(
-        (s, x) =>
-          s +
-          (preference.test(x.name) ? 3 : 0) +
-          (x.fav ? 2 : 0) -
-          Math.min(4, count(x.id)) +
-          (d.temp < 45 && /wool|sweater|boots/i.test(x.name) ? 5 : 0),
-        0,
-      ),
-    }))
-    .sort((a, b) => b.score - a.score)
-    .map((x) => x.ids);
+  const ranking = rankCloset(d, cats, locks);
+  locks = ranking.locks;
+  looks = ranking.looks;
   index = index % looks.length || 0;
-  return missing.join(", ");
+  return ranking.missing;
 }
 function today() {
   let missing = generate(),
@@ -223,7 +190,7 @@ function today() {
     hour = date.getHours();
   return `<div class=row><div><span class=eyebrow>${date.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })} ${user ? "" : " · Demo"}</span><h1>Good ${hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}${d.name ? ", " + esc(d.name) : ""}</h1></div>
 ${btn("<svg viewBox='0 0 40 40'><circle cx=16 cy=16 r=9 fill='#e7bc62' stroke=none /><path fill='#fafafa' d='M9 33a6 6 0 0 1 0-12 10 10 0 0 1 19 1 6 6 0 0 1 0 11Z'/></svg><b>" + d.temp + "°F</b><span>" + esc(d.city || "Set location") + " ⌄<br><small>" + esc(d.forecast || "Manual weather") + "</small></span>", "weather()", "weather")}</div>
-<div class=hero><div class=scene style="touch-action:pan-y pinch-zoom">${(
+<div class=hero><div class=scene style="touch-action:pinch-zoom">${(
     ids ||
     d.items
       .filter(eligible)
@@ -239,8 +206,10 @@ ${
     ? `<h2>${d.temp < 65 ? "Easy layers" : d.temp >= 75 ? "Light & breezy" : "Everyday ease"}</h2>
 <p>${ids.map((id) => esc(item(id).name)).join(" · ")}</p>
 <small>${d.temp < 65 ? "An extra layer for the chill." : "Keep it simple in the warmer weather."} ${d.rain >= 40 ? "Bring an umbrella." : ""}</small>
-<div class=actions>${btn("✓ &nbsp; Wear this", "wear(looks[index])", "primary") + btn(d.saved.some((x) => same(x, ids)) ? "♥ Saved" : "♡ Save", "bookmark()") + btn("Swap", "swap()")}</div>
-<div class=row><div>${btn("‹", "stepLook(-1)")} <small aria-live=polite>Swipe · ${index + 1} / ${looks.length}</small> ${btn("›", "stepLook(1)")}</div>${btn("Shuffle &nbsp; ↻", "shuffle()")}</div>`
+<div class=actions>${btn("← Pass", "vote(-1)") + btn("↑ Wear this", "wear(looks[index])", "primary") + btn("Like ♥ →", "vote(1)")}</div>
+<small>Swipe the outfit or tap above. Likes go to Saved outfits.</small>
+<div class=actions>${btn(d.saved.some((x) => same(x, ids)) ? "♥ Saved" : "♡ Save", "bookmark()") + btn("Swap", "swap()")}</div>
+<div class=row><div>${btn("‹", "stepLook(-1)")} <small aria-live=polite>Look · ${index + 1} / ${looks.length}</small> ${btn("›", "stepLook(1)")}</div>${btn("Shuffle &nbsp; ↻", "shuffle()")}</div>`
     : `<h2>Build your look</h2><p>Add or clean weather-ready pieces in these categories · ${missing}</p>${btn("＋ Add item", "edit()", "primary")}`
 }</div></div>
 <div class=row><h2>My closet <small>(${d.items.length})</small></h2>${btn("View all &nbsp; →", "go(1)", "link")}</div>${tiles(d.items.slice(0, 6))}`;
@@ -257,6 +226,27 @@ function stepLook(delta) {
         { opacity: 1, transform: "none" },
       ],
       { duration: 200 },
+    );
+}
+function vote(value) {
+  const ids = looks[index];
+  if (!ids) return;
+  d.votes ??= {};
+  d.votes[ids.join()] = value;
+  if (value === 1 && !d.saved.some((a) => same(a, ids))) d.saved.push(ids);
+  const next =
+    looks.find((a) => !d.votes[a.join()]) || looks[(index + 1) % looks.length];
+  generate();
+  index = looks.findIndex((a) => same(a, next));
+  save();
+  notice(value === 1 ? "Liked and saved" : "Passed · Fewer looks like this");
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches)
+    $(".scene").animate(
+      [
+        { opacity: 0.3, transform: "translateX(" + -value * 60 + "px)" },
+        { opacity: 1, transform: "none" },
+      ],
+      { duration: 210 },
     );
 }
 let gesture;
@@ -280,7 +270,9 @@ main.addEventListener(
       dy = end.clientY - gesture.clientY;
     gesture = null;
     if (Math.abs(dx) > 50 && Math.abs(dx) > 1.6 * Math.abs(dy))
-      stepLook(dx < 0 ? 1 : -1);
+      vote(dx < 0 ? -1 : 1);
+    else if (dy < -90 && -dy > 1.8 * Math.abs(dx) && looks[index])
+      wear(looks[index]);
   },
   { passive: true },
 );
@@ -864,6 +856,7 @@ async function forecast(city, auto = false) {
       )
     ).json();
     if (target !== d || (auto && modal.open)) return;
+    d.coords = [place.latitude, place.longitude];
     applyWeather(
       Math.round(current.apparent_temperature),
       place.name,
@@ -898,3 +891,64 @@ api("me")
     render();
     notice("Offline demo");
   });
+
+async function morningSettings() {
+  if (!user)
+    return pop(
+      "Morning notifications",
+      "<p>Sign in or create a personal closet to schedule daily outfit reminders.</p>" +
+        btn("Account", "account()"),
+    );
+  if (!window.PushManager || !window.Notification || !navigator.serviceWorker)
+    return pop(
+      "Morning notifications",
+      "<p>Use a supported browser over HTTPS. On iPhone or iPad, add this site to your Home Screen and launch it there.</p>",
+    );
+  pop("Morning notifications", "<p>Checking this device…</p>");
+  try {
+    const reg = await navigator.serviceWorker.register("/sw.js");
+    await navigator.serviceWorker.ready;
+    const old = await reg.pushManager.getSubscription();
+    const settings = await api("morning", { data: old?.endpoint });
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (!modal.open) return;
+    pop(
+      "Morning notifications",
+      `<p>${settings.time ? "On · " + esc(settings.time) + " " + esc(settings.zone) : "Off on this device"}</p><label>Daily time · ${esc(zone)}<input type=time id=when value="${esc(settings.time || "07:30")}"></label>
+ <p>Your first name, weather when available and outfit ideas may appear on your lock screen. Set your city on Today for live weather.</p>
+ <div class=actions><button class=primary id=enable>${settings.time ? "Update time" : "Enable reminders"}</button><button id=disable ${old ? "" : "hidden"}>Turn off</button></div><p id=pushStatus role=status></p>`,
+    );
+    const status = $("#pushStatus");
+    $("#enable").onclick = async () => {
+      const time = $("#when").value;
+      if (!time) return;
+      try {
+        if ((await Notification.requestPermission()) !== "granted")
+          throw Error("Allow notifications in your browser settings first.");
+        const sub =
+          old ||
+          (await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: settings.key,
+          }));
+        await api("subscribe", { data: { sub, time, zone } });
+        modal.close();
+        notice("Daily reminder set for " + time);
+      } catch (e) {
+        status.textContent = e.message;
+      }
+    };
+    $("#disable").onclick = async () => {
+      try {
+        await api("unsubscribe", { data: old.endpoint });
+        await old.unsubscribe();
+        modal.close();
+        notice("Reminders off");
+      } catch (e) {
+        status.textContent = e.message;
+      }
+    };
+  } catch (e) {
+    pop("Morning notifications", "<p>" + esc(e.message) + "</p>");
+  }
+}

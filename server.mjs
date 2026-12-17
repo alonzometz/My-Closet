@@ -6,6 +6,10 @@ const db = new DatabaseSync("closet.sqlite");
 db.exec(
   "CREATE TABLE IF NOT EXISTS users(name TEXT PRIMARY KEY,salt TEXT,hash BLOB,data TEXT); CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,name TEXT,expires INTEGER)",
 );
+import { setup, subscribe, tick } from "./morning.mjs";
+const key = setup(db);
+setInterval(() => tick(db), 20000).unref();
+tick(db);
 const random = () => randomBytes(32).toString("hex");
 let attempts = 0;
 setInterval(() => (attempts = 0), 60000).unref();
@@ -22,6 +26,10 @@ createServer(async (req, res) => {
       mime = new Map([
         ["/", "text/html"],
         ["/style.css", "text/css"],
+        ["/sw.js", "text/javascript"],
+        ["/ranking.js", "text/javascript"],
+        ["/manifest.webmanifest", "application/manifest+json"],
+        ["/icon.png", "image/png"],
         ["/app.js", "text/javascript"],
         ["/wardrobe.webp", "image/webp"],
         ["/extras.webp", "image/webp"],
@@ -89,6 +97,32 @@ createServer(async (req, res) => {
     }
     if (path === "/me") return send(user || null);
     if (!user) return send("Sign in again", 401);
+    if (path === "/morning")
+      return send({
+        key,
+        ...db
+          .prepare(
+            "select time,zone from reminders where name=? and endpoint=?",
+          )
+          .get(user.name, data || ""),
+      });
+    if (path === "/subscribe") {
+      try {
+        subscribe(db, user.name, data);
+        return send(true);
+      } catch {
+        return send("Unsupported push subscription or time", 400);
+      }
+    }
+    if (path === "/unsubscribe") {
+      db.prepare("delete from reminders where endpoint=? and name=?").run(
+        data,
+        user.name,
+      );
+      return send(true);
+    }
+    if (path === "/logout" || path === "/delete")
+      db.prepare("delete from reminders where name=?").run(user.name);
     if (path === "/save")
       db.prepare("update users set data=? where name=?").run(
         JSON.stringify(data),
