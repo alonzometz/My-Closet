@@ -139,18 +139,11 @@ function tiles(list) {
   return (
     "<div class=grid>" +
     list
-      .map((x) =>
-        btn(
-          "<div>" +
-            pic(x) +
-            "</div><p>" +
-            esc(x.name) +
-            (x.dirty ? " · Laundry" : "") +
-            "</p>",
-          "edit(" + x.id + ")",
-          "tile",
-        ),
-      )
+      .map((x) => {
+        const checked = selection?.has(x.id);
+        const action = selection ? "togglePiece" : "edit";
+        return `<button class="tile" onclick="${action}(${x.id},this)" ${selection ? `aria-pressed="${checked}" style="box-shadow:0 0 0 2px ${checked ? "#33472f" : "transparent"}"` : ""}><div>${pic(x)}</div><p>${selection ? (checked ? "☑ " : "☐ ") : ""}${esc(x.name)}${x.dirty ? " · Laundry" : ""}</p></button>`;
+      })
       .join("") +
     "</div>" +
     (list.length
@@ -159,6 +152,7 @@ function tiles(list) {
   );
 }
 function go(n) {
+  selection = null;
   page = n;
   filter = -1;
   query = "";
@@ -291,9 +285,57 @@ function wear(ids) {
   save();
   notice("Logged in Outfits · Undo there");
 }
+let selection = null;
+function togglePiece(id, button) {
+  if (selection.has(id)) selection.delete(id);
+  else selection.add(id);
+  const position = Array.from(document.querySelectorAll(".tile")).indexOf(
+    button,
+  );
+  refresh();
+  document.querySelectorAll(".tile")[position]?.focus({ preventScroll: true });
+}
+function selectionBar() {
+  if (!selection) return "";
+  return `<div class=actions style="position:sticky;top:0;z-index:2;background:#fcfbf8;padding:10px 0">
+ <span aria-live=polite>${selection.size} selected</span>
+ ${btn("Select visible", "matches().forEach(x=>selection.add(x.id));refresh()")}
+ ${btn("Clear", "selection.clear();refresh()")}
+ <button style="color:white;background:#98392e" onclick="reviewRemoval()" ${selection.size ? "" : "disabled"}>Delete selected</button>
+ ${btn("Cancel", "selection=null;render()")}</div>`;
+}
+function reviewRemoval() {
+  if (!selection?.size) return;
+  const affected = d.saved.filter((a) =>
+    a.some((id) => selection.has(id)),
+  ).length;
+  pop(
+    "Delete " +
+      selection.size +
+      " piece" +
+      (selection.size === 1 ? "" : "s") +
+      "?",
+    '<ul style="max-height:35vh;overflow:auto">' +
+      d.items
+        .filter((x) => selection.has(x.id))
+        .map((x) => "<li>" + esc(x.name) + "</li>")
+        .join("") +
+      "</ul>" +
+      "<p>Saved outfits removed with these pieces: " +
+      affected +
+      ". Wear history stays. This cannot be undone.</p>" +
+      btn("Cancel", "modal.close()") +
+      " " +
+      btn("Delete permanently", "removePieces(selection)", "primary"),
+  );
+}
 function closet() {
   return (
-    '<h1>My closet</h1><div class=actions><input placeholder="Search pieces" oninput="query=this.value;refresh()">' +
+    "<div class=row><h1>My closet</h1>" +
+    (selection ? "" : btn("Select items", "selection=new Set();render()")) +
+    '</div><div class=actions><input value="' +
+    esc(query) +
+    '" placeholder="Search pieces" oninput="query=this.value;refresh()">' +
     ["All", ...cats, "Favorites", "Laundry"]
       .map((x, i) =>
         btn(
@@ -304,6 +346,7 @@ function closet() {
       )
       .join("") +
     "</div><section>" +
+    selectionBar() +
     tiles(matches()) +
     "</section>"
   );
@@ -319,7 +362,7 @@ function matches() {
   );
 }
 function refresh() {
-  $("section").innerHTML = tiles(matches());
+  $("section").innerHTML = selectionBar() + tiles(matches());
 }
 function edit(id) {
   draft = {
@@ -390,8 +433,12 @@ function commit() {
 }
 function removeItem() {
   if (!confirm("Remove this item and its saved outfits?")) return;
-  d.items = d.items.filter((x) => x.id !== draft.id);
-  d.saved = d.saved.filter((a) => !a.includes(draft.id));
+  removePieces(new Set([draft.id]));
+}
+function removePieces(ids) {
+  d.items = d.items.filter((x) => !ids.has(x.id));
+  d.saved = d.saved.filter((a) => !a.some((id) => ids.has(id)));
+  selection = null;
   save();
 }
 function record(a, i, log = false) {
